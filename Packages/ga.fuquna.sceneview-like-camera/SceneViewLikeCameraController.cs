@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -6,20 +7,49 @@ namespace SceneViewLikeCamera
     public class SceneViewLikeCameraController : MonoBehaviour
     {
         [Header("Sensitivity Settings")]
-        [SerializeField] private Vector2 lookSensitivity = new(1.0f, 1.0f);
-        [SerializeField] private float panSensitivity = 1.0f;
-        [SerializeField] private float zoomSensitivity = 1.0f;
+        public Vector2 lookSensitivity = new(1.0f, 1.0f);
+        public float panSensitivity = 1.0f;
+        public float zoomSensitivity = 1.0f;
 
         [Header("Movement Settings")]
         [Tooltip("meters per second")]
-        [SerializeField] private float moveSpeed = 80f;
-        [SerializeField] private float shiftSpeedMultiplier = 5f;
+        public float moveSpeed = 80f;
+        public float shiftSpeedMultiplier = 5f;
+        
+        [Header("Focus Settings")]
+        public float focusDuration = 1f;
 
+        
         public float DistanceToPivot { get; set; } = 20f;
-
+        public bool IsFocusing { get; private set; }
+        
+        
+        #region Unity
+        
         private void Update()
         {
-            var mouse = Mouse.current;
+            if (IsFocusing)
+            {
+                return;
+            }
+            
+            UpdateByInput();
+        }
+        
+        #endregion
+        
+        
+        public void Focus(Vector3 targetPivotPosition, float distance)
+        {
+            StopAllCoroutines();
+            var moveTargetPosition = targetPivotPosition - transform.forward * DistanceToPivot;
+            StartCoroutine(FocusRoutine(moveTargetPosition, distance));
+        }
+
+        
+        private void UpdateByInput()
+        {
+              var mouse = Mouse.current;
             var keyboard = Keyboard.current;
             if (mouse == null || keyboard == null) return;
 
@@ -98,6 +128,26 @@ namespace SceneViewLikeCamera
                     DistanceToPivot = Mathf.Max(DistanceToPivot, 1.0f);
                 }
             }
+        }
+
+        private IEnumerator FocusRoutine(Vector3 targetPosition, float distance)
+        {
+            IsFocusing = true;
+            DistanceToPivot = distance;
+            
+            var startTime = Time.unscaledTime;
+            var startPosition = transform.position;
+
+            while (Time.unscaledTime - startTime < focusDuration)
+            {
+                var rate = (Time.unscaledTime - startTime) / focusDuration;
+                transform.position = Vector3.Lerp(startPosition, targetPosition, rate);
+                
+                yield return null;
+            }
+            
+            transform.position = targetPosition;
+            IsFocusing = false;
         }
     }
 }
