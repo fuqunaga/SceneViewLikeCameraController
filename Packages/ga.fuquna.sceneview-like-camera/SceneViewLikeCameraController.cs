@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-namespace SceneViewLikeCameraSystem
+namespace SceneViewLikeCamera
 {
     public class SceneViewLikeCameraController : MonoBehaviour
     {
