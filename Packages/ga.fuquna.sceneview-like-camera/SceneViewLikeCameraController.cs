@@ -6,10 +6,18 @@ namespace SceneViewLikeCamera
 {
     public class SceneViewLikeCameraController : MonoBehaviour
     {
+        // 各Sensitivityが1のときScene Viewの感覚に近づけるため係数を掛ける
+        private const float LookSensitivityFactor = 0.13f;
+        private const float PanSensitivityFactor = 0.002f;
+        private const float WheelZoomSensitivityFactor = 0.05f;
+        private const float DragZoomSensitivityFactor = 0.001f;
+        
+        
         [Header("Sensitivity Settings")]
         public Vector2 lookSensitivity = new(1.0f, 1.0f);
         public float panSensitivity = 1.0f;
-        public float zoomSensitivity = 1.0f;
+        public float wheelZoomSensitivity = 1.0f;
+        public float dragZoomSensitivity = 1.0f;
 
         [Header("Movement Settings")]
         [Tooltip("meters per second")]
@@ -22,6 +30,7 @@ namespace SceneViewLikeCamera
         
         public float DistanceToPivot { get; set; } = 20f;
         public bool IsFocusing { get; private set; }
+        public Vector3 Pivot => transform.position + transform.forward * DistanceToPivot;
         
         
         #region Unity
@@ -49,59 +58,60 @@ namespace SceneViewLikeCamera
         
         private void UpdateByInput()
         {
-              var mouse = Mouse.current;
+            var mouse = Mouse.current;
             var keyboard = Keyboard.current;
-            if (mouse == null || keyboard == null) return;
+            if (mouse == null || keyboard == null)
+            {
+                return;
+            }
 
-            var mouseDelta = mouse.delta.ReadValue() * 0.13f;　// マウスの移動量を調整。目視でSceneViewに合わせたマジックナンバー
+            var mouseDelta = mouse.delta.ReadValue();
             var isAltPressed = keyboard.altKey.isPressed;
 
             // --- 1. Rotation (Orbit or Look Around) ---
-            if ((isAltPressed && mouse.leftButton.isPressed) || mouse.rightButton.isPressed)
+            // Orbit: 注視点（pivot）を中心に回転
+            // Look Around: カメラ自身を中心に回転
+            var orbiting = isAltPressed && mouse.leftButton.isPressed;
+            var lookingAround = !isAltPressed && mouse.rightButton.isPressed;
+            if (orbiting || lookingAround)
             {
-                // 現在の回転から角度を抽出
-                var euler = transform.eulerAngles;
-                var yaw = euler.y + mouseDelta.x * lookSensitivity.x;
-                var pitch = euler.x - mouseDelta.y * lookSensitivity.y;
-
-                // Unityの角度(0-360)をクランプ用に調整 (-180から180)
-                if (pitch > 180) pitch -= 360;
-                pitch = Mathf.Clamp(pitch, -89f, 89f);
-
-                var targetRotation = Quaternion.Euler(pitch, yaw, 0);
-
-                if (isAltPressed && mouse.leftButton.isPressed)
+                var oldPivot = Pivot;
+                
+                var delta = Vector2.Scale(mouseDelta, lookSensitivity * LookSensitivityFactor);
+                transform.Rotate(Vector3.right, -delta.y);
+                transform.Rotate(Vector3.up, delta.x, Space.World);
+                
+                if (orbiting)
                 {
-                    // Orbit: 注視点（pivot）を中心に回転
-                    var pivot = transform.position + transform.forward * DistanceToPivot;
-                    transform.rotation = targetRotation;
-                    transform.position = pivot - transform.forward * DistanceToPivot;
-                }
-                else
-                {
-                    // Look Around: カメラ自身を中心に回転
-                    transform.rotation = targetRotation;
+                    transform.position = oldPivot - transform.forward * DistanceToPivot;
                 }
             }
 
             // --- 2. Pan (Middle Click) ---
             if (mouse.middleButton.isPressed)
             {
-                var panScale = DistanceToPivot * 0.01f * panSensitivity;
-                transform.position -= transform.right * (mouseDelta.x * panScale);
-                transform.position -= transform.up * (mouseDelta.y * panScale);
+                var panScale = DistanceToPivot * panSensitivity * PanSensitivityFactor;
+                var delta = -mouseDelta * panScale;
+                transform.position += transform.rotation * delta;
             }
 
             // --- 3. Zoom (Scroll or Alt + Right Click) ---
-            var scroll = mouse.scroll.ReadValue().y * 0.05f;
-            if (isAltPressed && mouse.rightButton.isPressed) scroll += mouseDelta.x * 0.1f;
-
-            if (Mathf.Abs(scroll) > 0.001f)
+            var scroll = mouse.scroll.ReadValue().y * wheelZoomSensitivity * WheelZoomSensitivityFactor;
+            if (isAltPressed && mouse.rightButton.isPressed)
             {
-                var zoomStep = scroll * DistanceToPivot * zoomSensitivity;
+                // マウスのXYで絶対値が大きいほうを採用
+                var delta = Mathf.Abs(mouseDelta.x) > Mathf.Abs(mouseDelta.y) 
+                    ? mouseDelta.x 
+                    : -mouseDelta.y;
+                scroll += delta * dragZoomSensitivity * DragZoomSensitivityFactor;
+            }
+
+            if (Mathf.Abs(scroll) > 0.0001f)
+            {
+                var zoomStep = scroll * DistanceToPivot;
                 transform.position += transform.forward * zoomStep;
                 DistanceToPivot -= zoomStep;
-                DistanceToPivot = Mathf.Max(DistanceToPivot, 0.1f);
+                DistanceToPivot = Mathf.Max(DistanceToPivot, float.Epsilon);
             }
 
             // --- 4. WASD Movement (Right Click) ---
