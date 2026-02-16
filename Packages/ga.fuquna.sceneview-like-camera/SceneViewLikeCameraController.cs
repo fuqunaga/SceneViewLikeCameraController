@@ -87,7 +87,7 @@ namespace SceneViewLikeCamera
             // --- 2. Pan (Middle Click) ---
             if (mouse.middleButton.isPressed)
             {
-                var panScale = DistanceToPivot * 0.05f * panSensitivity;
+                var panScale = DistanceToPivot * 0.01f * panSensitivity;
                 transform.position -= transform.right * (mouseDelta.x * panScale);
                 transform.position -= transform.up * (mouseDelta.y * panScale);
             }
