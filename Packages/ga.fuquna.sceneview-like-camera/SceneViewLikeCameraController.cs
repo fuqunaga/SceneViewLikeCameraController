@@ -12,6 +12,8 @@ namespace SceneViewLikeCamera
         private const float WheelZoomSensitivityFactor = 0.05f;
         private const float DragZoomSensitivityFactor = 0.001f;
         
+        [Header("Input Settings")]
+        public float dragDeadzone = 5f;
         
         [Header("Sensitivity Settings")]
         public Vector2 lookSensitivity = new(1.0f, 1.0f);
@@ -27,14 +29,17 @@ namespace SceneViewLikeCamera
         [Header("Focus Settings")]
         public float focusDuration = 1f;
 
+
+        private DragControl _dragControl;
         
         public float DistanceToPivot { get; set; } = 20f;
         public bool IsFocusing { get; private set; }
         public Vector3 Pivot => transform.position + transform.forward * DistanceToPivot;
         
         
-        #region Unity
         
+        #region Unity
+
         private void Update()
         {
             if (IsFocusing)
@@ -55,9 +60,11 @@ namespace SceneViewLikeCamera
             StartCoroutine(FocusRoutine(moveTargetPosition, distance));
         }
 
-        
+
         private void UpdateByInput()
         {
+            _dragControl ??= InitializeDragControl();
+            
             var mouse = Mouse.current;
             var keyboard = Keyboard.current;
             if (mouse == null || keyboard == null)
@@ -65,57 +72,14 @@ namespace SceneViewLikeCamera
                 return;
             }
 
-            var mouseDelta = mouse.delta.ReadValue();
-            var isAltPressed = keyboard.altKey.isPressed;
-
-            // --- 1. Rotation (Orbit or Look Around) ---
-            // Orbit: 注視点（pivot）を中心に回転
-            // Look Around: カメラ自身を中心に回転
-            var orbiting = isAltPressed && mouse.leftButton.isPressed;
-            var lookingAround = !isAltPressed && mouse.rightButton.isPressed;
-            if (orbiting || lookingAround)
-            {
-                var oldPivot = Pivot;
-                
-                var delta = Vector2.Scale(mouseDelta, lookSensitivity * LookSensitivityFactor);
-                transform.Rotate(Vector3.right, -delta.y);
-                transform.Rotate(Vector3.up, delta.x, Space.World);
-                
-                if (orbiting)
-                {
-                    transform.position = oldPivot - transform.forward * DistanceToPivot;
-                }
-            }
-
-            // --- 2. Pan (Middle Click) ---
-            if (mouse.middleButton.isPressed)
-            {
-                var panScale = DistanceToPivot * panSensitivity * PanSensitivityFactor;
-                var delta = -mouseDelta * panScale;
-                transform.position += transform.rotation * delta;
-            }
-
-            // --- 3. Zoom (Scroll or Alt + Right Click) ---
+            _dragControl.Update(mouse.position.ReadValue());
+            
+            // Wheel Zoom
             var scroll = mouse.scroll.ReadValue().y * wheelZoomSensitivity * WheelZoomSensitivityFactor;
-            if (isAltPressed && mouse.rightButton.isPressed)
-            {
-                // マウスのXYで絶対値が大きいほうを採用
-                var delta = Mathf.Abs(mouseDelta.x) > Mathf.Abs(mouseDelta.y) 
-                    ? mouseDelta.x 
-                    : -mouseDelta.y;
-                scroll += delta * dragZoomSensitivity * DragZoomSensitivityFactor;
-            }
-
-            if (Mathf.Abs(scroll) > 0.0001f)
-            {
-                var zoomStep = scroll * DistanceToPivot;
-                transform.position += transform.forward * zoomStep;
-                DistanceToPivot -= zoomStep;
-                DistanceToPivot = Mathf.Max(DistanceToPivot, float.Epsilon);
-            }
-
-            // --- 4. WASD Movement (Right Click) ---
-            if (mouse.rightButton.isPressed)
+            Zoom(scroll);
+            
+            // WASD Movement (Right Click) ---
+            if (!keyboard.altKey.isPressed && mouse.rightButton.isPressed)
             {
                 var multiplier = keyboard.shiftKey.isPressed ? shiftSpeedMultiplier : 1.0f;
                 var moveStep = moveSpeed * multiplier * Time.unscaledDeltaTime;
@@ -139,6 +103,84 @@ namespace SceneViewLikeCamera
                 }
             }
         }
+        
+        private DragControl InitializeDragControl()
+        {
+            var dragControl = new DragControl { Deadzone = dragDeadzone };
+            
+            // 1. Look Around: Altなし + 右クリック
+            dragControl.AddConditionAndProcess(new DragAction(() => !Alt() && RightButton(), LookAround));
+            
+            // 2. Orbit: Alt + 左クリック
+            dragControl.AddConditionAndProcess(new DragAction(() => Alt() && LeftButton(), Orbit));
+
+            // 3. Pan: 中クリック
+            dragControl.AddConditionAndProcess(new DragAction(MiddleButton, Pan));
+            
+            // 4. Zoom: Alt + 右クリック
+            dragControl.AddConditionAndProcess(new DragAction(() => Alt() && RightButton(), ZoomWithPointer));
+            
+            return dragControl;
+
+            bool Alt()
+                => Keyboard.current?.altKey.isPressed ?? false;
+            
+            bool LeftButton()
+                => Mouse.current?.leftButton.isPressed ?? false;
+            
+            bool RightButton()
+                => Mouse.current?.rightButton.isPressed ?? false;
+            
+            bool MiddleButton()
+                => Mouse.current?.middleButton.isPressed ?? false;
+            
+            void LookAround(Vector2 delta)
+            {
+                var scaledDelta = Vector2.Scale(delta, lookSensitivity * LookSensitivityFactor);
+                transform.Rotate(Vector3.right, -scaledDelta.y);
+                transform.Rotate(Vector3.up, scaledDelta.x, Space.World);
+            }
+            
+            void Orbit(Vector2 delta)
+            {
+                var oldPivot = Pivot;
+                
+                LookAround(delta);
+                
+                transform.position = oldPivot - transform.forward * DistanceToPivot;
+            }
+
+            void Pan(Vector2 delta)
+            {
+                var panScale = DistanceToPivot * panSensitivity * PanSensitivityFactor;
+                var scaledDelta = -delta * panScale;
+                transform.position += transform.rotation * scaledDelta;
+            }
+
+            void ZoomWithPointer(Vector2 delta)
+            {
+                // マウスのXYで絶対値が大きいほうを採用
+                var zoomDelta = Mathf.Abs(delta.x) > Mathf.Abs(delta.y)
+                    ? delta.x
+                    : -delta.y;
+                var scroll = zoomDelta * dragZoomSensitivity * DragZoomSensitivityFactor;
+                Zoom(scroll);
+            }
+        }
+
+        private void Zoom(float scroll)
+        {
+            if (!(Mathf.Abs(scroll) > 0.0001f))
+            {
+                return;
+            }
+            
+            var zoomStep = scroll * DistanceToPivot;
+            transform.position += transform.forward * zoomStep;
+            DistanceToPivot -= zoomStep;
+            DistanceToPivot = Mathf.Max(DistanceToPivot, float.Epsilon);
+        }
+
 
         private IEnumerator FocusRoutine(Vector3 targetPosition, float distance)
         {
