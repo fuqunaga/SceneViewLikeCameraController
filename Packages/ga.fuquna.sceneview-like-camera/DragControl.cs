@@ -58,19 +58,20 @@ namespace SceneViewLikeCamera
                 if (!_currentAction.Condition())
                 {
                     StopCurrentAction();
-                    return;
                 }
-
-                // ドラッグ開始前は、ポインターがDeadzoneを超えて移動したらドラッグ開始
-                _isDragging |= Vector2.Distance(_currentActionStartPosition, pointerPosition) > Deadzone;
-                
-                if (_isDragging)
+                else
                 {
-                    _currentAction.Process(pointerPosition - _lastPointerPosition);
-                }
+                    // ドラッグ開始前は、ポインターがDeadzoneを超えて移動したらドラッグ開始
+                    _isDragging |= Vector2.Distance(_currentActionStartPosition, pointerPosition) > Deadzone;
 
-                _lastPointerPosition = pointerPosition;
+                    if (_isDragging)
+                    {
+                        _currentAction.Process(pointerPosition - _lastPointerPosition);
+                    }
+                }
             }
+            
+            _lastPointerPosition = pointerPosition;
         }
     }
 }
