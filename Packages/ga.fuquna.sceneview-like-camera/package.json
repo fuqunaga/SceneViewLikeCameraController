@@ -1,6 +1,6 @@
 {
   "name": "ga.fuquna.sceneview-like-camera",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "displayName": "SceneView-Like Camera",
   "description": "A camera controller that mimics the Scene View camera behavior in Unity.",
   "unity": "6000.2",
